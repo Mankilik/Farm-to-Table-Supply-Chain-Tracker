@@ -14,6 +14,7 @@ Track your agricultural products through every stage of the supply chain - from 
 - 👥 **Participant Management**: Register farmers, transporters, and retailers
 - 📊 **Reputation System**: Build trust through reputation scores
 - 🔍 **Product Tracing**: Full transparency from origin to destination
+- ⭐ **Consumer Quality Rating**: Rate products and reward high-quality producers
 
 ## 🚀 Quick Start
 
@@ -56,6 +57,11 @@ clarinet check
 (contract-call? .Farm-to-Table-Supply-Chain-Tracker certify-organic u1 "USDA Organic" u52560)
 ```
 
+### 6. Rate Product Quality
+```clarity
+(contract-call? .Farm-to-Table-Supply-Chain-Tracker rate-product u1 u5 "Excellent quality tomatoes!")
+```
+
 ## 🔧 Contract Functions
 
 ### Public Functions
@@ -67,6 +73,7 @@ clarinet check
 | `update-transport` | Move to transport stage | `product-id`, `transporter`, `destination` |
 | `update-market` | Move to market stage | `product-id`, `retailer`, `market-location` |
 | `certify-organic` | Certify organic produce | `product-id`, `certification-body`, `expires-date` |
+| `rate-product` | Rate product quality | `product-id`, `rating`, `review` |
 | `transfer-tokens` | Transfer FARM tokens | `amount`, `recipient` |
 
 ### Read-Only Functions
@@ -77,6 +84,9 @@ clarinet check
 | `get-participant` | Get participant info |
 | `get-product-history` | Get stage history |
 | `get-organic-certification` | Get certification details |
+| `get-quality-rating` | Get consumer rating |
+| `get-quality-metrics` | Get product quality analytics |
+| `get-producer-quality-score` | Get producer's average quality |
 | `trace-product` | Full product trace |
 | `get-token-balance` | Check token balance |
 
@@ -84,6 +94,7 @@ clarinet check
 
 - 🌱 **Organic Reward**: 100 FARM tokens for verified organic products
 - ✅ **Verification Reward**: 50 FARM tokens for certifiers
+- ⭐ **Quality Reward**: 25 FARM tokens for products rated 4+ stars
 
 ## 🌟 Supply Chain Stages
 
@@ -125,6 +136,9 @@ clarinet check
 - `u103`: Already verified
 - `u104`: Not organic product
 - `u105`: Invalid participant
+- `u106`: Already rated by consumer
+- `u107`: Invalid rating (must be 1-5)
+- `u108`: Product not available for rating
 
 ## 🤝 Contributing
 

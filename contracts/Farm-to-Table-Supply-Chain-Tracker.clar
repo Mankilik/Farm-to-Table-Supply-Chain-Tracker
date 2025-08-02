@@ -6,6 +6,9 @@
 (define-constant ERR_ALREADY_VERIFIED (err u103))
 (define-constant ERR_NOT_ORGANIC (err u104))
 (define-constant ERR_INVALID_PARTICIPANT (err u105))
+(define-constant ERR_ALREADY_RATED (err u106))
+(define-constant ERR_INVALID_RATING (err u107))
+(define-constant ERR_PRODUCT_NOT_AVAILABLE (err u108))
 
 (define-constant STAGE_HARVEST u0)
 (define-constant STAGE_TRANSPORT u1)
@@ -13,6 +16,9 @@
 
 (define-constant ORGANIC_REWARD u100)
 (define-constant VERIFICATION_REWARD u50)
+(define-constant QUALITY_REWARD u25)
+(define-constant MIN_RATING u1)
+(define-constant MAX_RATING u5)
 
 (define-data-var next-product-id uint u1)
 (define-data-var contract-owner principal tx-sender)
@@ -61,6 +67,25 @@
     certification-date: uint,
     expires-date: uint,
     certification-body: (string-ascii 100)
+  }
+)
+
+(define-map quality-ratings
+  { product-id: uint, consumer: principal }
+  {
+    rating: uint,
+    timestamp: uint,
+    review: (string-ascii 200)
+  }
+)
+
+(define-map quality-metrics
+  { product-id: uint }
+  {
+    total-ratings: uint,
+    rating-sum: uint,
+    average-rating: uint,
+    last-updated: uint
   }
 )
 
@@ -223,6 +248,73 @@
   (ft-transfer? farm-token amount tx-sender recipient)
 )
 
+(define-public (rate-product (product-id uint) (rating uint) (review (string-ascii 200)))
+  (begin
+    (asserts! (>= rating MIN_RATING) ERR_INVALID_RATING)
+    (asserts! (<= rating MAX_RATING) ERR_INVALID_RATING)
+    (match (map-get? products { product-id: product-id })
+      product-data
+      (begin
+        (asserts! (is-eq (get current-stage product-data) STAGE_MARKET) ERR_PRODUCT_NOT_AVAILABLE)
+        (asserts! (is-none (map-get? quality-ratings { product-id: product-id, consumer: tx-sender })) ERR_ALREADY_RATED)
+        (map-set quality-ratings
+          { product-id: product-id, consumer: tx-sender }
+          {
+            rating: rating,
+            timestamp: burn-block-height,
+            review: review
+          }
+        )
+        (match (map-get? quality-metrics { product-id: product-id })
+          existing-metrics
+          (let (
+            (new-total (+ (get total-ratings existing-metrics) u1))
+            (new-sum (+ (get rating-sum existing-metrics) rating))
+            (new-average (/ new-sum new-total))
+          )
+            (map-set quality-metrics
+              { product-id: product-id }
+              {
+                total-ratings: new-total,
+                rating-sum: new-sum,
+                average-rating: new-average,
+                last-updated: burn-block-height
+              }
+            )
+            (if (>= new-average u4)
+              (begin
+                (try! (ft-mint? farm-token QUALITY_REWARD (get producer product-data)))
+                (var-set total-supply (+ (var-get total-supply) QUALITY_REWARD))
+              )
+              true
+            )
+          )
+          (begin
+            (map-set quality-metrics
+              { product-id: product-id }
+              {
+                total-ratings: u1,
+                rating-sum: rating,
+                average-rating: rating,
+                last-updated: burn-block-height
+              }
+            )
+            (if (>= rating u4)
+              (begin
+                (try! (ft-mint? farm-token QUALITY_REWARD (get producer product-data)))
+                (var-set total-supply (+ (var-get total-supply) QUALITY_REWARD))
+              )
+              true
+            )
+          )
+        )
+        (ok true)
+      )
+      ERR_PRODUCT_NOT_FOUND
+    )
+  )
+)
+
 (define-read-only (get-product (product-id uint))
   (map-get? products { product-id: product-id })
 )
@@ -237,6 +329,21 @@
 
 (define-read-only (get-organic-certification (product-id uint))
   (map-get? organic-certifications { product-id: product-id })
+)
+
+(define-read-only (get-quality-rating (product-id uint) (consumer principal))
+  (map-get? quality-ratings { product-id: product-id, consumer: consumer })
+)
+
+(define-read-only (get-quality-metrics (product-id uint))
+  (map-get? quality-metrics { product-id: product-id })
+)
+
+(define-read-only (get-producer-quality-score (producer principal))
+  (let ((next-id (var-get next-product-id)))
+    (fold calculate-producer-score (list u1 u2 u3 u4 u5 u6 u7 u8 u9 u10) 
+      { producer: producer, total-score: u0, product-count: u0, next-id: next-id })
+  )
 )
 
 (define-read-only (get-token-balance (account principal))
@@ -288,5 +395,26 @@
       )
       ERR_INVALID_PARTICIPANT
     )
+  )
+)
+
+(define-private (calculate-producer-score (product-id uint) (acc { producer: principal, total-score: uint, product-count: uint, next-id: uint }))
+  (if (< product-id (get next-id acc))
+    (match (map-get? products { product-id: product-id })
+      product-data
+      (if (is-eq (get producer product-data) (get producer acc))
+        (match (map-get? quality-metrics { product-id: product-id })
+          quality-data
+          (merge acc { 
+            total-score: (+ (get total-score acc) (get average-rating quality-data)),
+            product-count: (+ (get product-count acc) u1)
+          })
+          acc
+        )
+        acc
+      )
+      acc
+    )
+    acc
   )
 )
