@@ -9,6 +9,7 @@
 (define-constant ERR_ALREADY_RATED (err u106))
 (define-constant ERR_INVALID_RATING (err u107))
 (define-constant ERR_PRODUCT_NOT_AVAILABLE (err u108))
+(define-constant ERR_PRODUCT_RECALLED (err u109))
 
 (define-constant STAGE_HARVEST u0)
 (define-constant STAGE_TRANSPORT u1)
@@ -37,7 +38,10 @@
     organic-verified: bool,
     current-handler: principal,
     origin-location: (string-ascii 100),
-    destination-location: (optional (string-ascii 100))
+    destination-location: (optional (string-ascii 100)),
+    recalled: bool,
+    recall-reason: (optional (string-ascii 200)),
+    recall-date: (optional uint)
   }
 )
 
@@ -89,6 +93,15 @@
   }
 )
 
+(define-map product-recalls
+  { product-id: uint }
+  {
+    recall-reason: (string-ascii 200),
+    recall-date: uint,
+    initiated-by: principal
+  }
+)
+
 (define-public (register-participant (role (string-ascii 50)))
   (begin
     (map-set participants
@@ -137,7 +150,10 @@
           organic-verified: false,
           current-handler: tx-sender,
           origin-location: origin-location,
-          destination-location: none
+          destination-location: none,
+          recalled: false,
+          recall-reason: none,
+          recall-date: none
         }
       )
       (map-set product-history
@@ -381,6 +397,10 @@
   )
 )
 
+(define-read-only (get-product-recall (product-id uint))
+  (map-get? product-recalls { product-id: product-id })
+)
+
 (define-public (increase-reputation (participant principal) (points uint))
   (begin
     (asserts! (is-eq tx-sender (var-get contract-owner)) ERR_UNAUTHORIZED)
@@ -395,6 +415,30 @@
       )
       ERR_INVALID_PARTICIPANT
     )
+  )
+)
+
+(define-public (recall-product (product-id uint) (reason (string-ascii 200)))
+  (match (map-get? products { product-id: product-id })
+    product-data
+    (begin
+      (asserts! (or (is-eq tx-sender (get producer product-data)) (is-eq tx-sender (var-get contract-owner))) ERR_UNAUTHORIZED)
+      (asserts! (not (get recalled product-data)) ERR_PRODUCT_RECALLED)
+      (map-set products
+        { product-id: product-id }
+        (merge product-data { recalled: true, recall-reason: (some reason), recall-date: (some burn-block-height) })
+      )
+      (map-set product-recalls
+        { product-id: product-id }
+        {
+          recall-reason: reason,
+          recall-date: burn-block-height,
+          initiated-by: tx-sender
+        }
+      )
+      (ok true)
+    )
+    ERR_PRODUCT_NOT_FOUND
   )
 )
 
