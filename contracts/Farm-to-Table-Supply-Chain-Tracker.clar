@@ -442,6 +442,34 @@
   )
 )
 
+(define-public (transfer-product (product-id uint) (new-handler principal))
+  (match (map-get? products { product-id: product-id })
+    product-data
+    (begin
+      (asserts! (is-eq (get current-handler product-data) tx-sender) ERR_UNAUTHORIZED)
+      (asserts! (is-some (map-get? participants { participant: new-handler })) ERR_INVALID_PARTICIPANT)
+      (let ((participant-data (unwrap! (map-get? participants { participant: new-handler }) ERR_INVALID_PARTICIPANT)))
+        (asserts! (get verified participant-data) ERR_INVALID_PARTICIPANT)
+        (map-set products
+          { product-id: product-id }
+          (merge product-data { current-handler: new-handler })
+        )
+        (map-set product-history
+          { product-id: product-id, stage: (get current-stage product-data) }
+          {
+            timestamp: burn-block-height,
+            handler: new-handler,
+            location: (default-to "" (get destination-location product-data)),
+            notes: "Product transferred"
+          }
+        )
+        (ok true)
+      )
+    )
+    ERR_PRODUCT_NOT_FOUND
+  )
+)
+
 (define-private (calculate-producer-score (product-id uint) (acc { producer: principal, total-score: uint, product-count: uint, next-id: uint }))
   (if (< product-id (get next-id acc))
     (match (map-get? products { product-id: product-id })
